@@ -1,0 +1,41 @@
+@startuml
+title Gudang-Swalayan - DFD (Context + Level 1)
+
+left to right direction
+
+actor Admin
+actor Supplier
+actor Cashier
+
+rectangle "1 Login / Authentication" as P1
+rectangle "2 Manage Items" as P2
+rectangle "3 Stock Movements" as P3
+rectangle "4 Stock Opname" as P4
+rectangle "5 Reports & Exports" as P5
+
+database "Users" as D_USERS
+database "Items" as D_ITEMS
+database "Stock" as D_STOCK
+
+' Flows
+Admin -> P1 : credentials
+P1 -> Admin : auth result
+P1 -> D_USERS : read / write
+
+Admin -> P2 : manage items
+P2 -> D_ITEMS : item data
+
+Supplier -> P3 : deliveries
+Cashier -> P3 : sales / returns
+P3 -> D_STOCK : record movement
+P3 -> D_ITEMS : item details
+
+Admin -> P4 : start opname
+P4 -> D_STOCK : opname records
+P4 -> P3 : adjustments
+
+P5 -> Admin : generate report
+P5 -> D_ITEMS
+P5 -> D_STOCK
+
+@enduml

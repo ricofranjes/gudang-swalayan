@@ -1,0 +1,46 @@
+graph LR
+  Pegawai[Pegawai (User biasa)]
+  Kepala[Kepala Gudang]
+
+  Auth[Auth]
+  Lihat[Lihat Barang]
+  Permintaan[Permintaan Barang]
+  Opname[Stok Opname]
+  Setujui[Setujui Opname]
+  Kelola[Kelola Item & Batch]
+  Laporan[Laporan]
+
+  DS_Users[(Users)]
+  DS_Items[(Items)]
+  DS_Stock[(Stock)]
+  DS_Requests[(Requests)]
+
+  Pegawai -->|login| Auth
+  Kepala -->|login| Auth
+  Auth --> DS_Users
+
+  Pegawai -->|lihat barang| Lihat
+  Lihat --> DS_Items
+
+  Pegawai -->|buat permintaan| Permintaan
+  Permintaan --> DS_Requests
+  Permintaan --> DS_Items
+
+  Pegawai -->|lakukan opname| Opname
+  Opname --> DS_Stock
+  Opname --> DS_Items
+  Opname -->|submit| Setujui
+
+  Kepala -->|lihat barang| Lihat
+  Kepala -->|kelola item| Kelola
+  Kelola --> DS_Items
+  Kelola --> DS_Stock
+
+  Kepala -->|buat laporan| Laporan
+  Laporan --> DS_Items
+  Laporan --> DS_Stock
+  Laporan --> Kepala
+
+  DS_Requests -->|proses/approve| Kelola
+  Setujui --> DS_Stock
+  Setujui --> Laporan
