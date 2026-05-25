@@ -44,6 +44,16 @@ class StockMovement extends Model
         return $this->belongsTo(User::class);
     }
 
+    // Get the user who made the request (if this movement is from a request)
+    public function requestUser()
+    {
+        if ($this->reference_type === 'request' && $this->reference_id) {
+            $request = \App\Models\Request::with('user')->find($this->reference_id);
+            return $request?->user;
+        }
+        return null;
+    }
+
     // Accessor untuk backward compatibility
     public function getQtyAttribute()
     {
@@ -53,5 +63,22 @@ class StockMovement extends Model
     public function getNoteAttribute()
     {
         return $this->description;
+    }
+
+    public function getReferenceCodeAttribute()
+    {
+        if (!$this->reference_id) return null;
+
+        if ($this->reference_type === 'opname' || $this->reference_type === 'expiry_deduction') {
+            $opname = \App\Models\StockOpname::find($this->reference_id);
+            return $opname?->no_opnam;
+        }
+
+        if ($this->reference_type === 'request') {
+            $request = \App\Models\Request::find($this->reference_id);
+            return $request ? $request->no_permintaan : null;
+        }
+
+        return '#' . $this->reference_id;
     }
 }

@@ -41,7 +41,7 @@
                         <div>
                             <span class="text-xs text-gray-500 uppercase tracking-wider">Total Stok</span>
                             <div class="flex items-baseline">
-                                <span class="text-2xl font-bold text-indigo-600">{{ $totalStock }}</span>
+                                <span class="text-2xl font-bold text-indigo-600">{{ number_format($totalStock, 0, ',', '.') }}</span>
                                 <span class="ml-1 text-sm text-gray-600">{{ $item->satuan }}</span>
                             </div>
                         </div>
@@ -61,7 +61,7 @@
                         </div>
                         <div>
                             <p class="text-sm text-red-600 font-medium">Sudah Expired</p>
-                            <p class="text-2xl font-bold text-red-700">{{ $expiredBatches->sum('quantity_remaining') }} {{ $item->satuan }}</p>
+                            <p class="text-2xl font-bold text-red-700">{{ number_format($expiredBatches->sum('quantity_remaining'), 0, ',', '.') }} {{ $item->satuan }}</p>
                             <p class="text-xs text-red-500">{{ $expiredBatches->count() }} batch</p>
                         </div>
                     </div>
@@ -78,7 +78,7 @@
                         </div>
                         <div>
                             <p class="text-sm text-yellow-600 font-medium">Akan Expired (&lt;90 hari)</p>
-                            <p class="text-2xl font-bold text-yellow-700">{{ $nearExpiryBatches->sum('quantity_remaining') }} {{ $item->satuan }}</p>
+                            <p class="text-2xl font-bold text-yellow-700">{{ number_format($nearExpiryBatches->sum('quantity_remaining'), 0, ',', '.') }} {{ $item->satuan }}</p>
                             <p class="text-xs text-yellow-500">{{ $nearExpiryBatches->count() }} batch</p>
                         </div>
                     </div>
@@ -94,7 +94,7 @@
                         </div>
                         <div>
                             <p class="text-sm text-green-600 font-medium">Stok Baik</p>
-                            <p class="text-2xl font-bold text-green-700">{{ $goodBatches->sum('quantity_remaining') }} {{ $item->satuan }}</p>
+                            <p class="text-2xl font-bold text-green-700">{{ number_format($goodBatches->sum('quantity_remaining'), 0, ',', '.') }} {{ $item->satuan }}</p>
                             <p class="text-xs text-green-500">{{ $goodBatches->count() }} batch</p>
                         </div>
                     </div>
@@ -124,6 +124,7 @@
                                 <thead class="bg-gray-50">
                                     <tr>
                                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Batch #</th>
+                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
                                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tanggal Expiry</th>
                                         <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Qty Masuk</th>
                                         <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Sisa Stok</th>
@@ -136,6 +137,10 @@
                                         <tr class="hover:bg-gray-50">
                                             <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">
                                                 #{{ $batch->id }}
+                                            </td>
+                                            <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
+                                                <div class="font-bold">{{ $batch->supplier->nama_supplier ?? '-' }}</div>
+                                                <div class="text-[10px] text-gray-400 font-mono uppercase">{{ $batch->supplier->kode_supplier ?? '' }}</div>
                                             </td>
                                             <td class="px-4 py-3 whitespace-nowrap text-sm">
                                                 @if($batch->expiry_date)
@@ -154,11 +159,11 @@
                                                 @endif
                                             </td>
                                             <td class="px-4 py-3 whitespace-nowrap text-center text-sm text-gray-600">
-                                                {{ $batch->quantity }} {{ $item->satuan }}
+                                                {{ number_format($batch->quantity, 0, ',', '.') }} {{ $item->satuan }}
                                             </td>
                                             <td class="px-4 py-3 whitespace-nowrap text-center">
                                                 <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-bold {{ $batch->isExpired() ? 'bg-red-100 text-red-800' : ($batch->isNearExpiry() ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800') }}">
-                                                    {{ $batch->quantity_remaining }} {{ $item->satuan }}
+                                                    {{ number_format($batch->quantity_remaining, 0, ',', '.') }} {{ $item->satuan }}
                                                 </span>
                                             </td>
                                             <td class="px-4 py-3 whitespace-nowrap">

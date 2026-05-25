@@ -9,7 +9,7 @@ class StockOpnameItem extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['stock_opname_id','item_id','system_qty','physical_qty','difference','notes'];
+    protected $fillable = ['stock_opname_id','item_id','system_qty','original_system_qty','physical_qty','difference','notes'];
 
     public function stockOpname()
     {

@@ -17,18 +17,47 @@ class KepalaStockOpnameController extends Controller
 {
     public function index()
     {
-        $opnames = StockOpname::where('status','submitted')->with('user')->get();
+        $opnames = StockOpname::whereIn('status', ['submitted', 'approved'])
+            ->with(['user', 'category', 'items.item', 'approver'])
+            ->latest()
+            ->get();
+
+        // calculate system qty and differences for each item
+        foreach ($opnames as $op) {
+            foreach ($op->items as $it) {
+                if ($op->status === 'approved') {
+                    // Yang sudah disetujui: gunakan original_system_qty (terkunci)
+                    $it->display_system_qty = $it->original_system_qty ?? $it->system_qty;
+                    $it->difference = is_null($it->physical_qty) ? null : ($it->physical_qty - ($it->original_system_qty ?? $it->system_qty));
+                } else {
+                    // Yang pending: gunakan current stock
+                    $currentStock = $it->item?->getCurrentStock();
+                    $it->display_system_qty = $currentStock;
+                    $it->difference = is_null($it->physical_qty) ? null : ($it->physical_qty - $currentStock);
+                }
+            }
+        }
+
         return view('stock_opname.kepala_index', compact('opnames'));
     }
 
     public function show(StockOpname $stockOpname)
     {
-        $stockOpname->load('items.item');
-        // calculate system qty and differences
+        $stockOpname->load(['items.item', 'category', 'user']);
+        
+        // Untuk opname yang sudah disetujui, gunakan system_qty asli
+        // Untuk yang pending, hitung current stock
         foreach ($stockOpname->items as $it) {
-            $system = $it->item?->getCurrentStock();
-            $it->system_qty = $system;
-            $it->difference = is_null($it->physical_qty) ? null : ($it->physical_qty - $system);
+            if ($stockOpname->status === 'approved') {
+                // Yang sudah disetujui: gunakan original_system_qty (terkunci)
+                $it->display_system_qty = $it->original_system_qty ?? $it->system_qty;
+                $it->calculated_difference = is_null($it->physical_qty) ? null : ($it->physical_qty - ($it->original_system_qty ?? $it->system_qty));
+            } else {
+                // Yang pending: gunakan current stock
+                $currentStock = $it->item?->getCurrentStock();
+                $it->display_system_qty = $currentStock;
+                $it->calculated_difference = is_null($it->physical_qty) ? null : ($it->physical_qty - $currentStock);
+            }
         }
         return view('stock_opname.kepala_show', compact('stockOpname'));
     }
@@ -50,19 +79,20 @@ class KepalaStockOpnameController extends Controller
                 foreach ($fresh->items()->with('item')->get() as $it) {
                     if (is_null($it->physical_qty)) continue;
 
-                    $system = $it->item?->getCurrentStock() ?? 0;
-                    $difference = $it->physical_qty - $system;
+                    // Gunakan original_system_qty yang sudah tersimpan saat create
+                    $originalSystem = $it->original_system_qty ?? $it->system_qty ?? 0;
+                    $difference = $it->physical_qty - $originalSystem;
 
-                    // update item row on opname_items
-                    $it->system_qty = $system;
+                    // Update difference saja, JANGAN update system_qty
                     $it->difference = $difference;
+                    // HAPUS: $it->system_qty = ...; // JANGAN UPDATE SYSTEM_QTY
                     $it->save();
 
                     if ($difference !== 0) {
                         $type = $difference > 0 ? 'in' : 'out';
                         $qty = abs($difference);
-                        $stockBefore = (int) Item::find($it->item_id)->getCurrentStock();
-                        $stockAfter = $stockBefore + $difference;
+                        $stockBefore = $originalSystem;
+                        $stockAfter = $originalSystem + $difference;
 
                         $movement = StockMovement::create([
                             'item_id' => $it->item_id,
@@ -77,7 +107,7 @@ class KepalaStockOpnameController extends Controller
                         ]);
 
                         if ($difference > 0) {
-                            // add a new batch for the positive adjustment
+                            // add a new batch for positive adjustment
                             StockBatch::create([
                                 'item_id' => $it->item_id,
                                 'quantity' => $qty,

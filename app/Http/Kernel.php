@@ -69,6 +69,7 @@ class Kernel extends HttpKernel
     protected $routeMiddleware = [
     // ... existing middleware
     'kepala.gudang' => \App\Http\Middleware\KepalaGudangMiddleware::class,
-    'user.biasa' => \App\Http\Middleware\UserMiddleware::class,
+    'staf.gudang' => \App\Http\Middleware\StafGudangMiddleware::class,
+    'pegawai' => \App\Http\Middleware\PegawaiMiddleware::class,
 ];
 }

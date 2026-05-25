@@ -11,9 +11,9 @@ class Request extends Model
     use HasFactory;
 
     protected $fillable = [
+        'no_permintaan',
         'user_id',
-        'item_id',
-        'quantity_requested',
+        'divisi',
         'notes',
         'status',
         'rejection_reason',
@@ -30,9 +30,9 @@ class Request extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function item()
+    public function items()
     {
-        return $this->belongsTo(Item::class);
+        return $this->hasMany(RequestItem::class, 'request_id');
     }
 
     public function approvedBy()
@@ -53,51 +53,52 @@ class Request extends Model
             $this->approved_at = now();
             $this->save();
 
-            $item = Item::find($this->item_id);
-            if (! $item) {
-                return;
-            }
+            // Loop and deduct stock for each item requested
+            foreach ($this->items as $reqItem) {
+                $item = $reqItem->item;
+                if (! $item) continue;
 
-            $stockBefore = (int) $item->getCurrentStock();
-            $qtyRequested = (int) $this->quantity_requested;
+                $stockBefore = (int) $item->getCurrentStock();
+                $qtyRequested = (int) $reqItem->quantity_requested;
 
-            // FEFO: Kurangi dari batch yang paling dekat expired dulu
-            $batchAllocations = StockBatch::getBatchesForRetur($item->id, $qtyRequested);
+                // FEFO: Kurangi dari batch yang paling dekat expired dulu
+                $batchAllocations = StockBatch::getBatchesForRetur($item->id, $qtyRequested);
 
-            if ($batchAllocations === null) {
-                // Stok tidak cukup di batch, fallback ke single movement
-                StockMovement::create([
-                    'item_id'        => $item->id,
-                    'type'           => 'out',
-                    'quantity'       => $this->quantity_requested,
-                    'stock_before'   => $stockBefore,
-                    'stock_after'    => $stockBefore - $qtyRequested,
-                    'description'    => 'Permintaan barang #' . $this->id . ' disetujui',
-                    'reference_type' => 'request',
-                    'reference_id'   => $this->id,
-                    'user_id'        => $approvedBy,
-                ]);
-            } else {
-                $totalOut = 0;
-                foreach ($batchAllocations as $batchId => $takeQty) {
-                    $batch = StockBatch::find($batchId);
-                    $batch->decrement('quantity_remaining', $takeQty);
-
+                if ($batchAllocations === null) {
+                    // Stok tidak cukup di batch, fallback ke single movement
                     StockMovement::create([
                         'item_id'        => $item->id,
-                        'batch_id'       => $batch->id,
                         'type'           => 'out',
-                        'quantity'       => $takeQty,
-                        'expiry_date'    => $batch->expiry_date,
-                        'stock_before'   => $stockBefore - $totalOut,
-                        'stock_after'    => $stockBefore - $totalOut - $takeQty,
-                        'description'    => 'Permintaan barang #' . $this->id . ' disetujui',
+                        'quantity'       => $qtyRequested,
+                        'stock_before'   => $stockBefore,
+                        'stock_after'    => $stockBefore - $qtyRequested,
+                        'description'    => 'Permintaan barang ' . $this->no_permintaan . ' disetujui',
                         'reference_type' => 'request',
                         'reference_id'   => $this->id,
                         'user_id'        => $approvedBy,
                     ]);
+                } else {
+                    $totalOut = 0;
+                    foreach ($batchAllocations as $batchId => $takeQty) {
+                        $batch = StockBatch::find($batchId);
+                        $batch->decrement('quantity_remaining', $takeQty);
 
-                    $totalOut += $takeQty;
+                        StockMovement::create([
+                            'item_id'        => $item->id,
+                            'batch_id'       => $batch->id,
+                            'type'           => 'out',
+                            'quantity'       => $takeQty,
+                            'expiry_date'    => $batch->expiry_date,
+                            'stock_before'   => $stockBefore - $totalOut,
+                            'stock_after'    => $stockBefore - $totalOut - $takeQty,
+                            'description'    => 'Permintaan barang ' . $this->no_permintaan . ' disetujui',
+                            'reference_type' => 'request',
+                            'reference_id'   => $this->id,
+                            'user_id'        => $approvedBy,
+                        ]);
+
+                        $totalOut += $takeQty;
+                    }
                 }
             }
         });
@@ -107,6 +108,12 @@ class Request extends Model
     {
         $this->status = 'rejected';
         $this->rejection_reason = $reason;
+        $this->save();
+    }
+
+    public function complete()
+    {
+        $this->status = 'completed';
         $this->save();
     }
 }

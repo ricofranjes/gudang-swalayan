@@ -7,6 +7,7 @@ use App\Models\Category;
 use Illuminate\Http\Request;
 use App\Models\StockMovement;
 use App\Models\StockBatch;
+use App\Models\Supplier;
 use Illuminate\Support\Facades\Auth;
 use App\Exports\ItemsExport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -17,7 +18,7 @@ class ItemController extends Controller
 {
     public function index()
 {
-    $query = Item::with('category');
+    $query = Item::with(['category', 'supplier']);
     
     // Search functionality
     if (request('q')) {
@@ -30,46 +31,96 @@ class ItemController extends Controller
     }
     
     $items = $query->orderBy('nama_barang')->get();
-    return view('items.index', compact('items'));
+    $categories = Category::orderBy('name')->get();
+    $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
+    return view('items.index', compact('items', 'categories', 'suppliers'));
 }
 
 
     public function create()
     {
-        $categories = Category::orderBy('name')->get();
-        return view('items.create', compact('categories'));
+        // Debug: Check if user is authenticated
+        if (!auth()->check()) {
+            return response()->json([
+                'error' => 'Unauthorized',
+                'message' => 'User not authenticated'
+            ], 401);
+        }
+        
+        try {
+            $categories = Category::orderBy('name')->get();
+            $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
+            
+            $response = [
+                'success' => true,
+                'categories' => $categories->toArray(),
+                'suppliers' => $suppliers->toArray(),
+                'user_id' => auth()->id(),
+                'user_name' => auth()->user()->name,
+                'categories_count' => count($categoriesArray)
+            ];
+            
+            return response()->json($response);
+            
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Database error',
+                'message' => $e->getMessage()
+            ], 500);
+        }
     }
 
     public function store(Request $request)
 {
-    $request->validate([
-        'barcode'      => 'required|string|max:100|unique:items,barcode',
-        'nama_barang'  => 'required|string|max:150|unique:items,nama_barang',
-        'satuan'       => 'required|string|max:50',
-        'category_id'  => 'nullable|exists:categories,id',
-        'supplier'     => 'nullable|string|max:150',
-    ]);
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'barcode'      => 'required|string|max:100|unique:items,barcode',
+            'nama_barang'  => 'required|string|max:150|unique:items,nama_barang',
+            'satuan'       => 'required|string|max:50',
+            'category_id'  => 'nullable|exists:categories,id',
+            'supplier_id'  => 'nullable|exists:suppliers,id',
+        ]);
 
-    // SIMPAN BARANG DAN TARUH DI VARIABEL $item
-    $item = Item::create([
-        'category_id' => $request->category_id,
-        'nama_barang' => $request->nama_barang,
-        'barcode' => $request->barcode,
-        'satuan' => $request->satuan,
-        'supplier' => $request->supplier ?: '',
-        'kode_barang' => 'BRG-' . $request->barcode, // Generate otomatis dari barcode
-    ]);
+        if ($validator->fails()) {
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'errors' => $validator->errors()->all()
+                ], 422);
+            }
+            return redirect()->back()
+                ->withErrors($validator)
+                ->withInput();
+        }
 
-    return redirect()->route('dashboard')
-        ->with('success', 'Barang berhasil ditambahkan.');
-}
+        // SIMPAN BARANG DAN TARUH DI VARIABEL $item
+        $item = Item::create([
+            'category_id' => $request->category_id,
+            'supplier_id' => $request->supplier_id,
+            'nama_barang' => $request->nama_barang,
+            'barcode' => $request->barcode,
+            'satuan' => $request->satuan,
+            'kode_barang' => 'BRG-' . $request->barcode, // Generate otomatis dari barcode
+        ]);
+
+        if (request()->ajax() || request()->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Barang berhasil ditambahkan.',
+                'item' => $item
+            ]);
+        }
+        
+        return redirect()->route('dashboard')
+            ->with('success', 'Barang berhasil ditambahkan.');
+    }
 
      // ------------- STOK MASUK -------------
 
     // Form tambah stok individual
     public function addStockForm()
     {
-        return view('items.add-stock');
+        return redirect()->route('stock.form');
     }
 
     // Cari barang untuk tambah stok
@@ -89,8 +140,9 @@ class ItemController extends Controller
                 ->withInput();
         }
 
+        $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
         // Tampilkan form detail barang dengan input jumlah
-        return view('items.add-stock-detail', compact('item'));
+        return view('items.add-stock-detail', compact('item', 'suppliers'));
     }
 
     // Tambah barang ke keranjang setelah input jumlah
@@ -100,6 +152,7 @@ class ItemController extends Controller
             'item_id' => 'required|exists:items,id',
             'jumlah' => 'required|integer|min:1',
             'expiry_date' => 'nullable|date',
+            'supplier_id' => 'nullable|exists:suppliers,id',
         ]);
 
         $item = Item::find($request->item_id);
@@ -135,6 +188,8 @@ class ItemController extends Controller
                 'satuan' => $item->satuan,
                 'jumlah' => $request->jumlah,
                 'expiry_date' => $request->expiry_date,
+                'supplier_id' => $request->supplier_id,
+                'supplier_name' => $request->supplier_id ? Supplier::find($request->supplier_id)->nama_supplier : '-',
             ];
         }
 
@@ -184,12 +239,14 @@ class ItemController extends Controller
 
         $jumlahData = $request->input('jumlah', []);
         $expiryData = $request->input('expiry_date', []);
+        $supplierData = $request->input('supplier_id', []);
         $successCount = 0;
         $errorCount = 0;
 
         foreach ($cart as $index => $cartItem) {
             $jumlah = isset($jumlahData[$index]) ? (int)$jumlahData[$index] : $cartItem['jumlah'];
             $expiryDate = isset($expiryData[$index]) && $expiryData[$index] !== '' ? $expiryData[$index] : ($cartItem['expiry_date'] ?? null);
+            $supplierId = isset($supplierData[$index]) && $supplierData[$index] !== '' ? $supplierData[$index] : ($cartItem['supplier_id'] ?? null);
             
             if ($jumlah < 1) {
                 $errorCount++;
@@ -204,10 +261,17 @@ class ItemController extends Controller
 
             $stokSebelumnya = $item->getCurrentStock();
 
-            DB::transaction(function () use ($item, $jumlah, $expiryDate, $stokSebelumnya) {
+            DB::transaction(function () use ($item, $jumlah, $expiryDate, $supplierId, $stokSebelumnya) {
+                // Update item supplier if provided
+                if ($supplierId) {
+                    $item->supplier_id = $supplierId;
+                    $item->save();
+                }
+
                 // Buat batch baru
                 $batch = StockBatch::create([
                     'item_id' => $item->id,
+                    'supplier_id' => $supplierId,
                     'expiry_date' => $expiryDate,
                     'quantity' => $jumlah,
                     'quantity_remaining' => $jumlah,
@@ -225,6 +289,7 @@ class ItemController extends Controller
                     'stock_before' => $stokSebelumnya,
                     'stock_after' => $stokSebelumnya + $jumlah,
                     'description' => 'tambah stok keranjang',
+                    'reference_type' => 'add_stock',
                     'user_id' => Auth::id(),
                 ]);
             });
@@ -255,15 +320,23 @@ public function addStock(Request $request, Item $item)
     $data = $request->validate([
         'jumlah' => 'required|integer|min:1',
         'expiry_date' => 'nullable|date',
+        'supplier_id' => 'nullable|exists:suppliers,id',
         'catatan' => 'nullable|string|max:255',
     ]);
 
     $stokSebelumnya = $item->getCurrentStock();
     
     DB::transaction(function () use ($item, $data, $stokSebelumnya) {
+        // Update item supplier if provided
+        if (isset($data['supplier_id']) && $data['supplier_id']) {
+            $item->supplier_id = $data['supplier_id'];
+            $item->save();
+        }
+
         // Buat batch baru
         $batch = StockBatch::create([
             'item_id' => $item->id,
+            'supplier_id' => $data['supplier_id'] ?? null,
             'expiry_date' => $data['expiry_date'] ?? null,
             'quantity' => $data['jumlah'],
             'quantity_remaining' => $data['jumlah'],
@@ -281,6 +354,7 @@ public function addStock(Request $request, Item $item)
             'stock_before' => $stokSebelumnya,
             'stock_after' => $stokSebelumnya + $data['jumlah'],
             'description' => $data['catatan'] ?? 'tambah stok manual',
+            'reference_type' => 'add_stock',
             'user_id' => Auth::id(),
         ]);
     });
@@ -298,7 +372,8 @@ public function addStock(Request $request, Item $item)
     // Tampilkan batch per item (detail expiry)
     public function showBatches(Item $item)
     {
-        $batches = StockBatch::where('item_id', $item->id)
+        $batches = StockBatch::with('supplier')
+            ->where('item_id', $item->id)
             ->where('quantity_remaining', '>', 0)
             ->orderByRaw('expiry_date IS NULL ASC')
             ->orderBy('expiry_date', 'ASC')
@@ -318,9 +393,11 @@ public function addStock(Request $request, Item $item)
                     'satuan' => $item->satuan,
                     'category' => $item->category?->name,
                 ],
-                'total_stock' => $totalStock,
+                'total_stock' => number_format($totalStock, 0, '', ''),
                 'batches' => $batches->map(fn($b) => [
                     'id' => $b->id,
+                    'supplier_name' => $b->supplier?->nama_supplier ?? '-',
+                    'supplier_kode' => $b->supplier?->kode_supplier ?? '',
                     'expiry_date' => $b->expiry_date?->format('d/m/Y'),
                     'expiry_date_raw' => $b->expiry_date?->toDateString(),
                     'quantity' => $b->quantity,
@@ -346,7 +423,8 @@ public function addStock(Request $request, Item $item)
     public function edit(Item $item)
     {
         $categories = Category::orderBy('name')->get();
-        return view('items.create', compact('item', 'categories'));
+        $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
+        return view('items.create', compact('item', 'categories', 'suppliers'));
     }
 
     // Resource: update
@@ -357,15 +435,15 @@ public function addStock(Request $request, Item $item)
             'nama_barang'  => 'required|string|max:150|unique:items,nama_barang,' . $item->id,
             'satuan'       => 'required|string|max:50',
             'category_id'  => 'nullable|exists:categories,id',
-            'supplier'     => 'nullable|string|max:150',
+            'supplier_id'  => 'nullable|exists:suppliers,id',
         ]);
 
         $item->update([
             'category_id' => $request->category_id,
+            'supplier_id' => $request->supplier_id,
             'nama_barang' => $request->nama_barang,
             'barcode' => $request->barcode,
             'satuan' => $request->satuan,
-            'supplier' => $request->supplier ?: '',
         ]);
 
         return redirect()->route('items.index')->with('success', 'Barang diperbarui.');
@@ -390,12 +468,37 @@ public function addStock(Request $request, Item $item)
 
     // ------------- STOK MASUK (bulk via barcode) -------------
 
-    public function stockForm()
+    public function stockForm(Request $request)
     {
-        $barcode = old('barcode', '');
-        $item = session('stock_last_item') ? Item::find(session('stock_last_item')) : null;
+        $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
+        $itemsQuery = Item::with('category')->orderBy('nama_barang');
+
+        $selectedSupplierName = $request->supplier_name;
+        $selectedSupplierId = null;
+        $search = $request->q;
+
+        if ($selectedSupplierName) {
+            $supplierObj = Supplier::where('nama_supplier', $selectedSupplierName)->first();
+            if ($supplierObj) {
+                $selectedSupplierId = $supplierObj->id;
+                // Kami tidak lagi memfilter itemsQuery berdasarkan supplier_id di sini
+                // sesuai permintaan user agar semua item tetap tampil.
+            }
+        }
+
+        if ($search) {
+            $itemsQuery->where(function($query) use ($search) {
+                $query->where('nama_barang', 'like', "%{$search}%")
+                      ->orWhere('barcode', 'like', "%{$search}%")
+                      ->orWhere('kode_barang', 'like', "%{$search}%");
+            });
+        }
+
+        $items = $itemsQuery->get();
+        $categories = Category::orderBy('name')->get();
         $cart = session('stock_cart', []);
-        return view('stock.add', compact('barcode', 'item', 'cart'));
+
+        return view('stock.add', compact('items', 'categories', 'selectedSupplierName', 'selectedSupplierId', 'cart', 'suppliers', 'search'));
     }
 
     public function stockProcess(Request $request)
@@ -404,6 +507,7 @@ public function addStock(Request $request, Item $item)
             'barcode' => 'required|string',
             'jumlah'  => 'required|integer|min:1',
             'expiry_date' => 'nullable|date',
+            'supplier_id' => 'nullable|exists:suppliers,id',
         ]);
 
         $barcode = $data['barcode'];
@@ -428,10 +532,85 @@ public function addStock(Request $request, Item $item)
                 'nama_barang' => $item->nama_barang,
                 'qty' => $data['jumlah'],
                 'expiry_date' => $data['expiry_date'] ?? null,
+                'supplier_id' => $data['supplier_id'] ?? null,
+                'supplier_name' => ($data['supplier_id'] ?? null) ? Supplier::find($data['supplier_id'])->nama_supplier : '-',
             ];
         }
 
         session(['stock_cart' => $cart]);
+        return redirect()->route('stock.form')->with('success', 'Barang ditambahkan ke daftar.');
+    }
+
+    public function stockCommit(Request $request)
+    {
+        $itemsData = $request->input('items', []);
+        $successCount = 0;
+        $errorCount = 0;
+
+        if (empty($itemsData)) {
+            return redirect()->route('stock.form')->with('error', 'Tidak ada data stok yang diisi.');
+        }
+
+        $globalSupplierId = $request->input('global_supplier_id');
+
+        foreach ($itemsData as $data) {
+            $jumlah = isset($data['jumlah']) ? (int)$data['jumlah'] : 0;
+            if ($jumlah <= 0) continue;
+
+            $item = Item::find($data['item_id']);
+            if (!$item) {
+                $errorCount++;
+                continue;
+            }
+
+            $stokSebelumnya = $item->getCurrentStock();
+            $expiryDate = $data['expiry_date'] ?? null;
+            $supplierId = $data['supplier_id'] ?? $globalSupplierId;
+
+            DB::transaction(function () use ($item, $jumlah, $expiryDate, $supplierId, $stokSebelumnya) {
+                // Update item supplier if provided
+                if ($supplierId) {
+                    $item->supplier_id = $supplierId;
+                    $item->save();
+                }
+
+                // Buat batch baru
+                $batch = StockBatch::create([
+                    'item_id' => $item->id,
+                    'supplier_id' => $supplierId,
+                    'expiry_date' => $expiryDate,
+                    'quantity' => $jumlah,
+                    'quantity_remaining' => $jumlah,
+                    'reference_type' => 'add_stock_bulk',
+                    'user_id' => Auth::id(),
+                ]);
+
+                // Catat pergerakan stok
+                StockMovement::create([
+                    'item_id' => $item->id,
+                    'batch_id' => $batch->id,
+                    'type'    => 'in',
+                    'quantity' => $jumlah,
+                    'expiry_date' => $expiryDate,
+                    'stock_before' => $stokSebelumnya,
+                    'stock_after' => $stokSebelumnya + $jumlah,
+                    'description' => 'penerimaan stok bulk',
+                    'reference_type' => 'add_stock_bulk',
+                    'user_id' => Auth::id(),
+                ]);
+            });
+
+            $successCount++;
+        }
+
+        if ($successCount == 0) {
+            return redirect()->route('stock.form')->with('error', 'Minimal satu barang harus diisi jumlahnya.');
+        }
+
+        $message = "Berhasil memproses {$successCount} item stok masuk.";
+        if ($errorCount > 0) $message .= " ({$errorCount} item gagal).";
+
+        return redirect()->route('dashboard')->with('success', $message);
     }
 
     public function stockClear()
@@ -458,12 +637,111 @@ public function addStock(Request $request, Item $item)
 
     // ------------- RETUR (stok keluar) -------------
     
-    // Form retur stok individual
-    public function returStockForm()
+    // Form retur stok bulk
+    public function returStockForm(Request $request)
     {
-        return view('items.retur-stock');
+        $suppliers = Supplier::where('is_active', true)->orderBy('nama_supplier')->get();
+        $itemsQuery = Item::with('category')->orderBy('nama_barang');
+
+        $selectedSupplierName = $request->supplier_name;
+        $selectedSupplierId = null;
+        $search = $request->q;
+
+        if ($selectedSupplierName) {
+            $supplierObj = Supplier::where('nama_supplier', $selectedSupplierName)->first();
+            if ($supplierObj) {
+                $selectedSupplierId = $supplierObj->id;
+                // Kami tidak lagi memfilter itemsQuery berdasarkan supplier_id di sini
+                // sesuai permintaan user agar semua item tetap tampil.
+            }
+        }
+
+        if ($search) {
+            $itemsQuery->where(function($query) use ($search) {
+                $query->where('nama_barang', 'like', "%{$search}%")
+                      ->orWhere('barcode', 'like', "%{$search}%")
+                      ->orWhere('kode_barang', 'like', "%{$search}%");
+            });
+        }
+
+        $items = $itemsQuery->get();
+        $categories = Category::orderBy('name')->get();
+
+        return view('items.retur-stock', compact('items', 'categories', 'selectedSupplierName', 'selectedSupplierId', 'suppliers', 'search'));
     }
-    
+
+    public function returCommit(Request $request)
+    {
+        $itemsData = $request->input('items', []);
+        $successCount = 0;
+        $errorCount = 0;
+
+        if (empty($itemsData)) {
+            return redirect()->route('stock.retur.form')->with('error', 'Tidak ada data stok yang diisi untuk diretur.');
+        }
+
+        foreach ($itemsData as $data) {
+            $jumlah = isset($data['jumlah']) ? (int)$data['jumlah'] : 0;
+            if ($jumlah <= 0) continue;
+
+            $item = Item::find($data['item_id']);
+            if (!$item) {
+                $errorCount++;
+                continue;
+            }
+
+            // Validasi stok tidak kurang dari 0
+            $currentStock = $item->getCurrentStock();
+            if ($jumlah > $currentStock) {
+                $errorCount++;
+                continue;
+            }
+
+            $stokSebelumnya = $currentStock;
+
+            // FEFO: Kurangi dari batch yang paling dekat expired dulu
+            $batchAllocations = StockBatch::getBatchesForRetur($item->id, $jumlah);
+            if ($batchAllocations === null) {
+                $errorCount++;
+                continue;
+            }
+
+            DB::transaction(function () use ($item, $batchAllocations, $stokSebelumnya, $request) {
+                $totalOut = 0;
+                foreach ($batchAllocations as $batchId => $takeQty) {
+                    $batch = StockBatch::find($batchId);
+                    $batch->decrement('quantity_remaining', $takeQty);
+
+                    StockMovement::create([
+                        'item_id' => $item->id,
+                        'batch_id' => $batch->id,
+                        'type'    => 'out',
+                        'quantity' => $takeQty,
+                        'expiry_date' => $batch->expiry_date,
+                        'stock_before' => $stokSebelumnya - $totalOut,
+                        'stock_after' => $stokSebelumnya - $totalOut - $takeQty,
+                        'description' => $request->input('notes') ?: 'retur stok bulk',
+                        'reference_type' => 'retur',
+                        'user_id' => Auth::id(),
+                    ]);
+
+                    $totalOut += $takeQty;
+                }
+            });
+
+            $successCount++;
+        }
+
+        if ($successCount == 0) {
+            return redirect()->route('stock.retur.form')->with('error', 'Minimal satu barang harus diisi jumlahnya atau stok tidak mencukupi.');
+        }
+
+        $message = "Berhasil memproses {$successCount} item retur.";
+        if ($errorCount > 0) $message .= " ({$errorCount} item gagal diproses karena stok tidak cukup).";
+
+        return redirect()->route('dashboard')->with('success', $message);
+    }
+
     // Cari barang untuk retur stok
     public function findReturItem(Request $request)
     {
@@ -635,6 +913,7 @@ public function addStock(Request $request, Item $item)
                         'stock_before' => $stokSebelumnya - $totalOut,
                         'stock_after' => $stokSebelumnya - $totalOut - $takeQty,
                         'description' => 'retur stok keranjang',
+                        'reference_type' => 'retur',
                         'user_id' => Auth::id(),
                     ]);
 

@@ -116,7 +116,7 @@
                                                     </td>
                                                     <td class="px-4 py-3 whitespace-nowrap text-center">
                                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                                                            {{ $row['qty'] }}
+                                                            {{ number_format($row['qty'], 0, ',', '.') }}
                                                         </span>
                                                     </td>
                                                     <td class="px-4 py-3 whitespace-nowrap text-center">
@@ -139,7 +139,7 @@
                                 <!-- Action Buttons -->
                                 <div class="flex justify-between items-center pt-4 border-t border-gray-200 mt-6">
                                     <div class="text-sm text-gray-500">
-                                        Total: <span class="font-semibold text-gray-900">{{ $cartRetur ? count($cartRetur) : 0 }} barang</span>
+                                        Total: <span class="font-semibold text-gray-900">{{ $cartRetur ? number_format(count($cartRetur), 0, ',', '.') : 0 }} barang</span>
                                     </div>
                                     <div class="flex space-x-3">
                                         <form action="{{ route('stock.retur.clear') }}" method="POST">

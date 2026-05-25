@@ -18,6 +18,11 @@ class StockOpname extends Model
         'status',
         'notes',
         'posted_at',
+        'title',
+        'no_opnam',
+        'gudang',
+        'tanggal_pelaksanaan',
+        'category_id',
     ];
 
     protected $casts = [
@@ -37,6 +42,16 @@ class StockOpname extends Model
     public function approver()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function category()
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function items()
+    {
+        return $this->hasMany(StockOpnameItem::class, 'stock_opname_id');
     }
 
     public function difference()

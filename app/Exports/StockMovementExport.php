@@ -39,7 +39,22 @@ class StockMovementExport implements FromCollection, WithHeadings, WithMapping
             $query->where('type', $this->type);
         }
 
-        return $query->orderBy('created_at', 'desc')->get();
+        $movements = $query->orderBy('created_at', 'desc')->get();
+
+        return $movements->groupBy(function($m) {
+            $refId = $m->reference_id ?? 'no-ref';
+            $refType = $m->reference_type ?? 'no-type';
+            $time = $m->created_at->format('Y-m-d H:i');
+            return "{$m->item_id}_{$m->type}_{$refType}_{$refId}_{$m->user_id}_{$time}";
+        })->map(function($group) {
+            $first = $group->sortBy('created_at')->first();
+            $last = $group->sortBy('created_at')->last();
+            $merged = clone $first;
+            $merged->quantity = $group->sum('quantity');
+            $merged->stock_before = $first->stock_before;
+            $merged->stock_after = $last->stock_after;
+            return $merged;
+        })->values();
     }
 
     public function headings(): array

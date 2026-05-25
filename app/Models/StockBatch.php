@@ -11,6 +11,7 @@ class StockBatch extends Model
 
     protected $fillable = [
         'item_id',
+        'supplier_id',
         'expiry_date',
         'quantity',
         'quantity_remaining',
@@ -28,6 +29,11 @@ class StockBatch extends Model
     public function item()
     {
         return $this->belongsTo(Item::class);
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
     }
 
     public function user()

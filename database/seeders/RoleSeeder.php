@@ -19,8 +19,13 @@ class RoleSeeder extends Seeder
     ]);
     
     Role::create([
-        'name' => 'user',
-        'display_name' => 'User Biasa'
+        'name' => 'staf_gudang',
+        'display_name' => 'Staf Gudang'
+    ]);
+
+    Role::create([
+        'name' => 'pegawai',
+        'display_name' => 'Pegawai'
     ]);
 }
 }

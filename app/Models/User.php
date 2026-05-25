@@ -38,9 +38,14 @@ class User extends Authenticatable
         return $this->hasRole('kepala_gudang');
     }
 
-    public function isUserBiasa()
+    public function isStafGudang()
     {
-        return $this->hasRole('user');
+        return $this->hasRole('staf_gudang');
+    }
+
+    public function isPegawai()
+    {
+        return $this->hasRole('pegawai');
     }
 
     public function requests()
@@ -61,6 +66,11 @@ class User extends Authenticatable
     public function unreadNotificationsCount()
     {
         return $this->unreadNotifications()->count();
+    }
+
+    public function unreadNotificationsCountByType($type)
+    {
+        return $this->unreadNotifications()->where('type', $type)->count();
     }
 
     // (opsional) hidden dan casts bawaan Laravel bisa tetap kamu biarkan

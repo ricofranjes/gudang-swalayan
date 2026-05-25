@@ -12,10 +12,34 @@
                 </div>
 
                 <div class="p-6 space-y-6">
+                    <!-- Header Info -->
                     <div class="grid grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-sm font-medium text-gray-500 mb-1">Barang</label>
-                            <p class="text-lg font-semibold text-gray-900">{{ $opname->item->nama_barang }}</p>
+                            <label class="block text-sm font-medium text-gray-500 mb-1">No. Opnam</label>
+                            <p class="text-lg font-semibold text-gray-900">{{ $opname->no_opnam ?? '-' }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-500 mb-1">Pelaksana</label>
+                            <p class="text-lg text-gray-900">{{ $opname->title ?? $opname->user?->name ?? '-' }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-500 mb-1">Gudang</label>
+                            <p class="text-lg text-gray-900">{{ $opname->gudang ?? '-' }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-500 mb-1">Tanggal Pelaksanaan</label>
+                            <p class="text-lg text-gray-900">{{ $opname->tanggal_pelaksanaan ? \Carbon\Carbon::parse($opname->tanggal_pelaksanaan)->format('d/m/Y') : '-' }}</p>
+                        </div>
+                        <div>
+                            @php
+                                $categoryName = $opname->category?->name;
+                                if (!$categoryName && $opname->items) {
+                                    $categories = $opname->items->map(fn($oi) => $oi->item?->category?->name)->filter()->unique();
+                                    $categoryName = $categories->count() == 1 ? $categories->first() : ($categories->count() > 1 ? 'Campuran' : '-');
+                                }
+                            @endphp
+                            <label class="block text-sm font-medium text-gray-500 mb-1">Kategori</label>
+                            <p class="text-lg text-gray-900">{{ $categoryName ?? '-' }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-500 mb-1">Tanggal Input</label>
@@ -23,23 +47,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-6">
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                            <label class="block text-sm font-medium text-blue-700 mb-1">Stok Sistem</label>
-                            <p class="text-2xl font-bold text-blue-900">{{ $opname->system_qty }}</p>
-                        </div>
-                        <div class="bg-green-50 border border-green-200 rounded-lg p-4">
-                            <label class="block text-sm font-medium text-green-700 mb-1">Stok Fisik</label>
-                            <p class="text-2xl font-bold text-green-900">{{ $opname->physical_qty }}</p>
-                        </div>
-                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Selisih</label>
-                            <p class="text-2xl font-bold {{ $opname->difference() > 0 ? 'text-green-600' : ($opname->difference() < 0 ? 'text-red-600' : 'text-gray-600') }}">
-                                {{ $opname->difference() > 0 ? '+' : '' }}{{ $opname->difference() }}
-                            </p>
-                        </div>
-                    </div>
-
+                    <!-- Status -->
                     <div>
                         <label class="block text-sm font-medium text-gray-500 mb-1">Status</label>
                         @if($opname->status === 'draft')
@@ -53,6 +61,7 @@
                         @endif
                     </div>
 
+                    <!-- Catatan -->
                     @if($opname->notes)
                         <div>
                             <label class="block text-sm font-medium text-gray-500 mb-1">Catatan</label>
@@ -60,6 +69,48 @@
                         </div>
                     @endif
 
+                    <!-- Table Barang -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-500 mb-2">Daftar Barang</label>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="bg-gray-100 border-b border-gray-300">
+                                        <th class="px-3 py-2 text-left border-r border-gray-300">No</th>
+                                        <th class="px-3 py-2 text-left border-r border-gray-300">Barcode</th>
+                                        <th class="px-3 py-2 text-left border-r border-gray-300">Nama Barang</th>
+                                        <th class="px-3 py-2 text-center border-r border-gray-300">Stok Sistem</th>
+                                        <th class="px-3 py-2 text-center border-r border-gray-300">Stok Fisik</th>
+                                        <th class="px-3 py-2 text-center border-r border-gray-300">Selisih</th>
+                                        <th class="px-3 py-2 text-left">Catatan</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($opname->items as $index => $item)
+                                        <tr class="border-b border-gray-200 hover:bg-gray-50">
+                                            <td class="px-3 py-2 text-center border-r border-gray-200">{{ $index + 1 }}</td>
+                                            <td class="px-3 py-2 border-r border-gray-200 font-mono text-xs">{{ $item->item?->barcode ?? '-' }}</td>
+                                            <td class="px-3 py-2 border-r border-gray-200">{{ $item->item?->nama_barang ?? '-' }}</td>
+                                            <td class="px-3 py-2 text-center border-r border-gray-200">{{ number_format($item->display_system_qty ?? 0, 0, ',', '.') }}</td>
+                                            <td class="px-3 py-2 text-center font-bold border-r border-gray-200">{{ number_format($item->physical_qty ?? 0, 0, ',', '.') }}</td>
+                                            <td class="px-3 py-2 text-center border-r border-gray-200">
+                                                @if($item->difference > 0)
+                                                    <span class="text-green-600 font-semibold">+{{ number_format($item->difference, 0, ',', '.') }}</span>
+                                                @elseif($item->difference < 0)
+                                                    <span class="text-red-600 font-semibold">{{ number_format($item->difference, 0, ',', '.') }}</span>
+                                                @else
+                                                    <span class="text-gray-500">0</span>
+                                                @endif
+                                            </td>
+                                            <td class="px-3 py-2">{{ $item->notes ?? '-' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Approver Info -->
                     @if($opname->approved_by)
                         <div>
                             <label class="block text-sm font-medium text-gray-500 mb-1">Disetujui/Ditolak Oleh</label>

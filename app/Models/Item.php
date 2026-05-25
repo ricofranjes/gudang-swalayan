@@ -11,12 +11,17 @@ class Item extends Model
 
     protected $fillable = [
         'category_id',
+        'supplier_id',
         'kode_barang',
         'nama_barang',
         'barcode',
         'satuan',
-        'supplier',
     ];
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
+    }
 
     public function category()
     {
